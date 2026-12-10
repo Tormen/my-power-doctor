@@ -42,8 +42,8 @@ SITE_CONF="/LINKS/default/site.conf"   # the ONE site path in this tool: read_si
 # sets it ('my-rollout release', which does not tag). SCRIPT_COMMIT is the
 # commit this file was released from, so a deployed copy with no git can still
 # say what it is; a release writes it, and so does 'stamp-version'.
-VERSION="1.5.2"
-SCRIPT_COMMIT="77451bd"
+VERSION="1.5.3"
+SCRIPT_COMMIT="60179dd"
 
 # The first 12 hex of this file's own SHA-256: the value that identifies the
 # bytes, so comparing two installs is running --version on each and diffing.
