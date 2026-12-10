@@ -438,9 +438,22 @@ config_search_paths() {
 # farm -- then /etc, then ~. Only paths the search reads.
 config_offer_paths() {
     if [ -n "$CONFIG_OFFER_DIR" ] && [ -n "$CONFIG_SEARCH_DIR" ]; then printf '%s\n' "$CONFIG_OFFER_DIR/$PROG.conf"; fi
+    _s=$(config_search_paths)
     for _o in "/etc/$PROG.conf" "$HOME/.$PROG.conf"; do
-        config_search_paths | grep -qxF "$_o" && printf '%s\n' "$_o"
+        is_line_of "$_o" "$_s" && printf '%s\n' "$_o"
     done
+}
+
+# is_line_of LINE LIST  -- true when LINE is a whole line of LIST.
+# A case, never a pipe into grep -q: grep -q exits at its first match, and
+# the writer's next line then fails with "write error: Broken pipe".
+is_line_of() {
+    case "
+$2
+" in *"
+$1
+"*) return 0 ;; esac
+    return 1
 }
 
 # Each offered place as a paste-ready line, the site's note beside its own.
@@ -1964,7 +1977,7 @@ action_restore() {
 # ----------------------------------------------------------------------------
 TESTS="t_site_conf_gives_the_bases_the_search_and_the_offer \
        t_site_conf_there_but_unreadable_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits \
-       t_config_offer_names_only_searched_paths \
+       t_config_offer_names_only_searched_paths t_config_offer_reads_the_search_without_an_early_reader \
        t_config_found_in_the_site_search_dir_under_either_name \
        t_help_shows_the_sites_search_and_offer \
        t_version_counts_from_the_release \
@@ -2062,16 +2075,19 @@ t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits() {
 # "site-offer" when the site's offer is there, "offers-the-farm" when the
 # search directory itself is offered.
 _t_offer_report() {
-    _s=$(config_search_paths)
-    config_offer_paths | while IFS= read -r _p; do
+    _s=$(config_search_paths); _offer=$(config_offer_paths)
+    printf '%s\n' "$_offer" | while IFS= read -r _p; do
         case "$_p" in
+            "") ;;
             # the site's offer reaches the search through the farm
-            "$T_DIR/global/$PROG.conf") printf '%s\n' "$_s" | grep -qxF "$T_DIR/farm/$PROG.conf" || echo "orphan:$_p" ;;
-            *) printf '%s\n' "$_s" | grep -qxF "$_p" || echo "orphan:$_p" ;;
+            "$T_DIR/global/$PROG.conf") is_line_of "$T_DIR/farm/$PROG.conf" "$_s" || echo "orphan:$_p" ;;
+            *) is_line_of "$_p" "$_s" || echo "orphan:$_p" ;;
         esac
     done
-    config_offer_paths | grep -qxF "$T_DIR/global/$PROG.conf" && echo "site-offer"
-    config_offer_paths | grep -q "^$T_DIR/farm/" && echo "offers-the-farm"
+    is_line_of "$T_DIR/global/$PROG.conf" "$_offer" && echo "site-offer"
+    case "
+$_offer" in *"
+$T_DIR/farm/"*) echo "offers-the-farm" ;; esac
     return 0
 }
 
@@ -2095,6 +2111,23 @@ t_config_offer_names_only_searched_paths() {
         esac
     done
     [ -z "$_bad" ] || { printf '%s\n' "$_bad" | sed '/^$/d'; return 1; }
+}
+
+# The offer reads the search without a pipe into a reader that may exit
+# early. On ada (2026-12-10) `config_search_paths | grep -qxF` let grep exit
+# at its match; the next printf died with "printf: write error: Broken pipe"
+# and the offer test's output held that line. A grep that answers without
+# reading stands in for the early exit, so the check needs no lucky timing.
+t_config_offer_reads_the_search_without_an_early_reader() {
+    _t_site "$T_DIR"
+    _o=$( (SITE_CONF="$T_DIR/site.conf"; read_site
+           # shellcheck disable=SC2329  # stands in for grep, called by the code under test if it pipes
+           grep() { echo "grep $*"; return 0; }
+           config_offer_paths) 2>&1)
+    _w="$T_DIR/global/$PROG.conf
+/etc/$PROG.conf
+$HOME/.$PROG.conf"
+    [ "$_o" = "$_w" ] || { printf "# got  '%s'\n# want '%s'\n" "$(printf '%s' "$_o" | tr '\n' ' ')" "$(printf '%s' "$_w" | tr '\n' ' ')"; return 1; }
 }
 
 # The site's search directory is read under both names, .conf first.
