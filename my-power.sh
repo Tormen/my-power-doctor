@@ -39,13 +39,11 @@ set -u
 PROG="my-power-doctor"
 SITE_CONF="/LINKS/default/site.conf"   # the ONE site path in this tool: read_site
 # VERSION names the release these bytes are BASED on -- only a release commit
-# sets it. SCRIPT_COMMIT is the commit this file was released from and
-# SCRIPT_RELEASE what 'git describe --tags --long' said then (<nearest
-# tag>-<commits since it>-g<short sha>); both are written by 'stamp-version',
-# so a deployed copy with no git can still say what it is.
+# sets it ('my-rollout release', which does not tag). SCRIPT_COMMIT is the
+# commit this file was released from, so a deployed copy with no git can still
+# say what it is; a release writes it, and so does 'stamp-version'.
 VERSION="1.5.2"
 SCRIPT_COMMIT="77451bd"
-SCRIPT_RELEASE="v1.0.0-21-g77451bd"
 
 # The first 12 hex of this file's own SHA-256: the value that identifies the
 # bytes, so comparing two installs is running --version on each and diffing.
@@ -55,15 +53,9 @@ _build_id() {
     printf '%s' "${_bi:-unknown}"
 }
 
-# my-power-doctor 1.5.2 (v1.5.2-0-gcc7585d: the v1.5.2 tag, build 1a2b3c4d5e6f)
-# my-power-doctor 1.5.2+2 (v1.5.2-2-g...: 2 commit(s) past v1.5.2, unreleased, ..)
-# Git first (exact in a checkout), the stamp second: the stamp is written
-# BEFORE the release is tagged, so it lags one release step, and a deployed
-# copy has no git at all.
 # The directory holding the REAL file, symlinks resolved. /LINKS/bin/<tool> is
 # a farm link into ANOTHER repo, so asking git from there answers about THAT
-# repo -- and once it has a tag of its own, this tool would report a stranger's
-# release as its own.
+# repo -- and would report a stranger's history as this tool's.
 _self_dir() {
   _sd_p=$0
   while [ -L "$_sd_p" ]; do
@@ -76,44 +68,52 @@ _self_dir() {
   (cd "$(dirname "$_sd_p")" 2>/dev/null && pwd -P)
 }
 
+# The version line: the command's name, VERSION, then how these bytes stand to
+# that release, with the raw values the reading rests on.
+#   my-power 1.5.2 (cc7585d: the 1.5.2 release commit, build 1a2b3c4d5e6f)
+#   my-power 1.5.2+2 (cc7585d..9f0e1d2: 2 commit(s) past the 1.5.2 release, unreleased, build ...)
+#   my-power 1.5.2 (commit 77451bd, build ...)       a copy with no git
+# The name is the file's, a .sh dropped -- the name my-rollout deploys it under
+# and checks the line opens with -- never PROG, which names the config and state.
+# The base is the RELEASE COMMIT -- the last commit that changed the VERSION
+# line -- never the nearest tag: releases are not tagged, so a tag names an
+# older release than the number (my-appleRAID, 2026-12-09: 'v8.3+27 (v8.2-27-
+# g6f0cfe9: 27 commit(s) past v8.2 ...)' right after the v8.3 release). Only
+# commits to this file count: in /LINKS/src it shares a repo with every other
+# tool. A copy with no git cannot count: it shows its stamp, SCRIPT_COMMIT.
 _version_string() {
     _vs_b=$(_build_id)
-    _vs_d=$(git -c safe.directory='*' -C "$(_self_dir)" describe --tags --long 2>/dev/null)
-    # describe answers about WHERE this file sits, not about what it is: a copy
-    # dropped in a foreign repo gets THAT repo's tags (/LINKS/global is one, and
-    # it holds the copies my-rollout promotes). The stamped commit is the
-    # proof -- a repo that does not have it is not this tool's repo.
-    if [ -n "$_vs_d" ] && [ -n "$SCRIPT_COMMIT" ] \
-       && ! git -c safe.directory='*' -C "$(_self_dir)" cat-file -e "${SCRIPT_COMMIT}^{commit}" 2>/dev/null; then
-      _vs_d=""
+    _vs_dir=$(_self_dir)
+    _vs_f=$(basename "$0")
+    _vs_cmd=${_vs_f%.sh}
+    _vs_rel=""
+    # git answers about WHERE this file sits, not about what it is: a copy in a
+    # foreign repo (/LINKS/global holds the copies my-rollout promotes) would
+    # read THAT repo's history. The stamped commit is the proof -- a repo
+    # without it is not this tool's repo.
+    if [ -z "$SCRIPT_COMMIT" ] \
+       || git -c safe.directory='*' -C "$_vs_dir" cat-file -e "${SCRIPT_COMMIT}^{commit}" 2>/dev/null; then
+        _vs_rel=$(git -c safe.directory='*' -C "$_vs_dir" log -n 1 --format=%h -G '^VERSION=' -- "$_vs_f" 2>/dev/null)
     fi
-    # The stamp is a PAIR, written together: without SCRIPT_COMMIT there is no
-    # stamp to fall back to, and a lone SCRIPT_RELEASE would be a release claim
-    # nothing backs -- an unstamped file says so.
-    if [ -z "$_vs_d" ] && [ -n "$SCRIPT_COMMIT" ]; then _vs_d=$SCRIPT_RELEASE; fi
-    case "$_vs_d" in
-        *-*-g*)
-            _vs_t=${_vs_d%-*-g*}
-            _vs_n=${_vs_d%-g*}; _vs_n=${_vs_n##*-}
-            if [ "$_vs_n" = 0 ]; then
-                printf '%s %s (%s: the %s tag, build %s)\n' "$PROG" "$VERSION" "$_vs_d" "$_vs_t" "$_vs_b"
-            else
-                printf '%s %s+%s (%s: %s commit(s) past %s, unreleased, build %s)\n' \
-                    "$PROG" "$VERSION" "$_vs_n" "$_vs_d" "$_vs_n" "$_vs_t" "$_vs_b"
-            fi ;;
-        *)
-            if [ -n "$SCRIPT_COMMIT" ]; then
-                printf '%s %s (commit %s, build %s)\n' "$PROG" "$VERSION" "$SCRIPT_COMMIT" "$_vs_b"
-            else
-                printf '%s %s (build %s, unstamped)\n' "$PROG" "$VERSION" "$_vs_b"
-            fi ;;
-    esac
+    if [ -n "$_vs_rel" ]; then
+        _vs_last=$(git -c safe.directory='*' -C "$_vs_dir" log -n 1 --format=%h -- "$_vs_f" 2>/dev/null)
+        _vs_n=$(git -c safe.directory='*' -C "$_vs_dir" rev-list --count "$_vs_rel..HEAD" -- "$_vs_f" 2>/dev/null)
+        if [ "$_vs_n" = 0 ]; then
+            printf '%s %s (%s: the %s release commit, build %s)\n' "$_vs_cmd" "$VERSION" "$_vs_rel" "$VERSION" "$_vs_b"
+        else
+            printf '%s %s+%s (%s..%s: %s commit(s) past the %s release, unreleased, build %s)\n' \
+                "$_vs_cmd" "$VERSION" "$_vs_n" "$_vs_rel" "$_vs_last" "$_vs_n" "$VERSION" "$_vs_b"
+        fi
+    elif [ -n "$SCRIPT_COMMIT" ]; then
+        printf '%s %s (commit %s, build %s)\n' "$_vs_cmd" "$VERSION" "$SCRIPT_COMMIT" "$_vs_b"
+    else
+        printf '%s %s (build %s, unstamped)\n' "$_vs_cmd" "$VERSION" "$_vs_b"
+    fi
 }
 
-# Record HEAD and git's describe string in this file, then AMEND the commit
-# they belong to. Run it after committing and BEFORE pushing (the amend
-# rewrites the commit); tag afterwards, or the tag lands on the commit the
-# amend replaced. The stamped sha lags HEAD by one, which is expected.
+# Record HEAD in this file (SCRIPT_COMMIT), then AMEND the commit it belongs
+# to. Run it after committing and BEFORE pushing (the amend rewrites the
+# commit). The stamped sha lags HEAD by one, which is expected.
 _stamp_version() {
     _sv_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || { echo "stamp-version: cannot resolve my own directory" >&2; exit 1; }
     _sv_self="$_sv_dir/$(basename "$0")"
@@ -139,20 +139,18 @@ _stamp_version() {
     fi
     git -C "$_sv_dir" diff --quiet -- "$(basename "$0")" 2>/dev/null \
         || { echo "stamp-version: this script has uncommitted edits -- commit them first" >&2; exit 1; }
-    _sv_desc=$(git -c safe.directory='*' -C "$_sv_dir" describe --tags --long 2>/dev/null)
     _sv_tmp=$(mktemp "${TMPDIR:-/tmp}/my-power.stamp.XXXXXX") || { echo "stamp-version: mktemp failed" >&2; exit 1; }
     cp -p "$_sv_self" "$_sv_tmp" 2>/dev/null
-    sed -e "s|^SCRIPT_COMMIT=.*|SCRIPT_COMMIT=\"$_sv_sha\"|" \
-        -e "s|^SCRIPT_RELEASE=.*|SCRIPT_RELEASE=\"$_sv_desc\"|" "$_sv_self" > "$_sv_tmp" \
+    sed -e "s|^SCRIPT_COMMIT=.*|SCRIPT_COMMIT=\"$_sv_sha\"|" "$_sv_self" > "$_sv_tmp" \
         || { rm -f "$_sv_tmp"; echo "stamp-version: could not rewrite the stamp" >&2; exit 1; }
     grep -q "^SCRIPT_COMMIT=\"$_sv_sha\"\$" "$_sv_tmp" \
         || { rm -f "$_sv_tmp"; echo "stamp-version: the rewritten file carries no stamp -- refusing to install it" >&2; exit 1; }
     mv -f "$_sv_tmp" "$_sv_self" || { rm -f "$_sv_tmp"; echo "stamp-version: could not install the stamped file" >&2; exit 1; }
     git -C "$_sv_dir" add -- "$(basename "$0")" || { echo "stamp-version: git add failed" >&2; exit 1; }
     git -C "$_sv_dir" commit -q --amend --no-edit || { echo "stamp-version: git amend failed" >&2; exit 1; }
-    printf 'stamped SCRIPT_COMMIT=%s SCRIPT_RELEASE=%s -- HEAD is now %s\n' \
-        "$_sv_sha" "${_sv_desc:-<no tag yet>}" "$(git -C "$_sv_dir" rev-parse --short HEAD)"
-    printf '  > the stamped sha lags HEAD by one: amending changes it. Tag AFTER this.\n'
+    printf 'stamped SCRIPT_COMMIT=%s -- HEAD is now %s\n' \
+        "$_sv_sha" "$(git -C "$_sv_dir" rev-parse --short HEAD)"
+    printf '  > the stamped sha lags HEAD by one: amending changes it.\n'
 }
 
 # ----------------------------------------------------------------------------
@@ -307,8 +305,9 @@ GLOBAL OPTS:
                             protects ALL selectors, including #N and by-name).
     -y | --yes              Don't prompt for confirmation on destructive ops.
     -h | --help             This help.
-    -V | --version          Print version, release state and build id.
-    stamp-version           Record this commit + 'git describe' in the file
+    -V | --version          Print version, commits past its release commit
+                            (in a checkout; a copy: its stamp) and build id.
+    stamp-version           Record this commit (SCRIPT_COMMIT) in the file
                             and amend, so a deployed copy can say what it is.
     --run-tests [FILTER]    Run the built-in tests (TAP); FILTER: only those
                             whose name contains it.
@@ -1968,6 +1967,7 @@ TESTS="t_site_conf_gives_the_bases_the_search_and_the_offer \
        t_config_offer_names_only_searched_paths \
        t_config_found_in_the_site_search_dir_under_either_name \
        t_help_shows_the_sites_search_and_offer \
+       t_version_counts_from_the_release \
        t_every_test_is_in_the_run_list"
 
 # _t_site DIR [offer-only]  -- a site file in DIR, every key or the offer only
@@ -2126,6 +2126,68 @@ t_help_shows_the_sites_search_and_offer() {
     # it must not show through the test's site
     printf '%s\n' "$_o" | grep -qF "$_real/$PROG" && _bad="$_bad fixed-path"
     [ -z "$_bad" ] || { echo "# --help lacks or has:$_bad"; return 1; }
+}
+
+# _t_git DIR ARGS...  -- git in DIR, quiet, with an identity and no hooks
+_t_git() {
+    _tg_d=$1; shift
+    git -C "$_tg_d" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1
+}
+
+# _t_version_is FILE WANT LABEL  -- FILE's --version first line starts with
+# WANT, else one "# LABEL" line naming both
+_t_version_is() {
+    _tv_o=$("$1" --version 2>&1 | sed -n 1p)
+    case "$_tv_o" in
+        "$2"*) ;;
+        *) printf '# %s: got  %s\n#   want %s...\n' "$3" "$_tv_o" "$2"; return 1 ;;
+    esac
+}
+
+# my-appleRAID on ada, 2026-12-09: after 'my-rollout release' (v8.3, which
+# does not tag) and one commit, --version read 'v8.3+27 (v8.2-27-g6f0cfe9: 27
+# commit(s) past v8.2, unreleased ...)' -- the number from the release, the
+# count from the last tag. A copy with no git read the stale stamp the same way.
+# my-power on macado, 2026-12-10: the line opened 'my-power-doctor 1.5.2+10
+# (...)', and my-rollout wants the command it deploys first: 'my-power '.
+t_version_counts_from_the_release() {
+    _r="$T_DIR/repo"; _f=$(basename "$0"); _bad=0
+    mkdir "$_r" "$T_DIR/nogit" "$T_DIR/foreign"
+    sed -e 's/^VERSION=.*/VERSION="8.2"/' -e 's/^SCRIPT_COMMIT=.*/SCRIPT_COMMIT=""/' "$0" > "$_r/$_f"
+    chmod 755 "$_r/$_f"
+    _t_git "$_r" init -q
+    _t_git "$_r" add -- "$_f"; _t_git "$_r" commit -q -m "release 8.2"; _t_git "$_r" tag v8.2
+    echo '# work' >> "$_r/$_f"; _t_git "$_r" commit -q -a -m "work past 8.2"
+    _base=$(git -C "$_r" rev-parse --short HEAD)
+    # what 'my-rollout release' commits: the number, and the commit it builds on -- no tag
+    sed -e 's/^VERSION=.*/VERSION="8.3"/' -e "s/^SCRIPT_COMMIT=.*/SCRIPT_COMMIT=\"$_base\"/" \
+        "$_r/$_f" > "$T_DIR/released"
+    cat "$T_DIR/released" > "$_r/$_f"
+    _t_git "$_r" commit -q -a -m "release 8.3"
+    _rel=$(git -C "$_r" rev-parse --short HEAD)
+    _t_version_is "$_r/$_f" "my-power 8.3 ($_rel: the 8.3 release commit, build " "at the release" || _bad=1
+
+    # a sibling's commit in a shared repo is not this tool's; one to the tool is
+    echo note > "$_r/README"; _t_git "$_r" add README; _t_git "$_r" commit -q -m "a sibling's commit"
+    echo '# test' >> "$_r/$_f"; _t_git "$_r" commit -q -a -m "one test commit"
+    _head=$(git -C "$_r" rev-parse --short HEAD)
+    _t_version_is "$_r/$_f" "my-power 8.3+1 ($_rel..$_head: 1 commit(s) past the 8.3 release, unreleased, build " \
+        "one commit past it" || _bad=1
+    case $("$_r/$_f" --version 2>&1 | sed -n 1p) in
+        *8.2*) echo "# one commit past it: the older tag v8.2 is a base"; _bad=1 ;;
+    esac
+
+    # as my-rollout deploys it: the name without .sh
+    cp "$_r/$_f" "$T_DIR/nogit/my-power"
+    _t_version_is "$T_DIR/nogit/my-power" "my-power 8.3 (commit $_base, build " "a copy with no git" || _bad=1
+
+    # a copy promoted into a foreign repo (/LINKS/global) is not read by it
+    cp "$_r/$_f" "$T_DIR/foreign/$_f"
+    _t_git "$T_DIR/foreign" init -q; _t_git "$T_DIR/foreign" add -- "$_f"
+    _t_git "$T_DIR/foreign" commit -q -m promote; _t_git "$T_DIR/foreign" tag v9.9
+    _t_version_is "$T_DIR/foreign/$_f" "my-power 8.3 (commit $_base, build " "a copy in a foreign repo" || _bad=1
+    [ "$_bad" = 0 ]
 }
 
 t_every_test_is_in_the_run_list() {
