@@ -1,4 +1,4 @@
-# my-power-doctor
+# my-power
 
 Diagnose **and act on** what's keeping macOS from sleeping.
 
@@ -26,7 +26,7 @@ Klaus' `my-*` toolchain conventions (config search path, `--config`,
 
 ### Default output — synthesised summary
 
-Bare `my-power-doctor` prints a single ~20-line synthesis answering "is
+Bare `my-power` prints a single ~20-line synthesis answering "is
 anything weird?":
 
 ```
@@ -131,8 +131,8 @@ protects you from typos like `prevent #1` accidentally nuking
 `WindowServer`. To act on a whitelisted row, you must pass `--force`:
 
 ```sh
-sudo my-power-doctor prevent #2                 # skipped if #2 is whitelisted
-sudo my-power-doctor --force prevent #2         # acts on it (loud override message)
+sudo my-power prevent #2                 # skipped if #2 is whitelisted
+sudo my-power --force prevent #2         # acts on it (loud override message)
 ```
 
 The override is logged loudly in the output (`[force: whitelist
@@ -143,30 +143,29 @@ overridden] …`) so a `--force` in your shell history is never invisible.
 ## Quick start
 
 ```sh
-# install
-sudo install -m 0755 my-power-doctor /usr/local/bin/
+# install: my-rollout deploys my-power.sh as /LINKS/bin/my-power
 
 # first look — no changes
-my-power-doctor                       # default: synthesised one-screen summary
-my-power-doctor -D                    # raw blocks + summary (verbose default)
-my-power-doctor status                # verbose superset (+ pmset settings, scheduled wakes, raw, summary)
-my-power-doctor culprits              # just the culprit table
-my-power-doctor wake-history          # narrative timeline of last 10 power events
-my-power-doctor wake-history-raw      # raw pmset log lines (escape hatch)
-sudo my-power-doctor                  # +real wake-reason summary (root only)
+my-power                       # default: synthesised one-screen summary
+my-power -D                    # raw blocks + summary (verbose default)
+my-power status                # verbose superset (+ pmset settings, scheduled wakes, raw, summary)
+my-power culprits              # just the culprit table
+my-power wake-history          # narrative timeline of last 10 power events
+my-power wake-history-raw      # raw pmset log lines (escape hatch)
+sudo my-power                  # +real wake-reason summary (root only)
 
 # write the default config (--help names the most common place first)
-my-power-doctor --create-config /etc/my-power-doctor.conf
+my-power --create-config /etc/my-power.conf
 
 # now act
-sudo my-power-doctor kill rapportd            # one-shot, will restart
-sudo my-power-doctor prevent com.apple.rapportd   # persistent
-sudo my-power-doctor state                    # see what's disabled
-sudo my-power-doctor restore com.apple.rapportd   # bring it back
-sudo my-power-doctor restore all              # bring all back
+sudo my-power kill rapportd            # one-shot, will restart
+sudo my-power prevent com.apple.rapportd   # persistent
+sudo my-power state                    # see what's disabled
+sudo my-power restore com.apple.rapportd   # bring it back
+sudo my-power restore all              # bring all back
 
 # nuke everything non-whitelisted, persistently (read the prompt!)
-sudo my-power-doctor prevent all
+sudo my-power prevent all
 ```
 
 ---
@@ -180,8 +179,8 @@ sudo my-power-doctor prevent all
 
 | key | used as | without the file |
 |---|---|---|
-| `DATA_BASE_DIR` | state: `<DATA_BASE_DIR>/<user>/my-power-doctor/` | `/var/db` |
-| `LOG_BASE_DIR` | debug log: `<LOG_BASE_DIR>/<user>/my-power-doctor.log` | `/var/log` |
+| `DATA_BASE_DIR` | state: `<DATA_BASE_DIR>/<user>/my-power/` | `/var/db` |
+| `LOG_BASE_DIR` | debug log: `<LOG_BASE_DIR>/<user>/my-power.log` | `/var/log` |
 | `CONFIG_SEARCH_DIR` | searched first for the config | not searched |
 | `CONFIG_OFFER_DIR`, `CONFIG_OFFER_NOTE` | where `--help` suggests writing a config | not suggested |
 
@@ -191,10 +190,10 @@ an error. `STATE_DIR` / `DEBUG_LOG` in the config override both directories.
 ### Search order (first existing file wins)
 
 ```
-$CONFIG_SEARCH_DIR/my-power-doctor.conf   (then the bare my-power-doctor)
-~/.my-power-doctor.conf
-/etc/my-power-doctor.conf
-/usr/local/etc/my-power-doctor.conf
+$CONFIG_SEARCH_DIR/my-power.conf   (then the bare my-power)
+~/.my-power.conf
+/etc/my-power.conf
+/usr/local/etc/my-power.conf
 ```
 
 `--help` prints the order with this machine's values.
@@ -220,8 +219,8 @@ $CONFIG_SEARCH_DIR/my-power-doctor.conf   (then the bare my-power-doctor)
 # State directory (where prevented services are recorded for restore) and
 # debug log. DATA_BASE_DIR / LOG_BASE_DIR come from the site file
 # (/LINKS/default/site.conf; /var/db and /var/log without it).
-# STATE_DIR="$DATA_BASE_DIR/$(id -un)/my-power-doctor"
-# DEBUG_LOG="$LOG_BASE_DIR/$(id -un)/my-power-doctor.log"
+# STATE_DIR="$DATA_BASE_DIR/$(id -un)/my-power"
+# DEBUG_LOG="$LOG_BASE_DIR/$(id -un)/my-power.log"
 
 # Assertion types treated as "blocks sleep"
 # SLEEP_ASSERTIONS="PreventUserIdleSystemSleep PreventSystemSleep NoIdleSleepAssertion"
@@ -295,7 +294,7 @@ The script will warn and skip cleanly.
 
 ```sh
 # 1.  What's holding it open?
-sudo my-power-doctor culprits
+sudo my-power culprits
 
 #    Example output:
 #       #   W  PID    PROCESS                ASSERTION                        HELD       LABEL [domain]
@@ -306,21 +305,21 @@ sudo my-power-doctor culprits
 #      #4     5577   caffeinate             PreventSystemSleep               01:02:33   ? [system]
 
 # 2.  Why did it wake last time?
-sudo my-power-doctor wake-history
+sudo my-power wake-history
 
 # 3.  Any scheduled wakes (TM, calendar)?
-my-power-doctor scheduled
+my-power scheduled
 
 # 4.  Decide: one-shot or persistent? Use #N from the table above.
-sudo my-power-doctor kill #4              # stops the caffeinate (one-shot)
-sudo my-power-doctor prevent #2           # persistently disable rapportd
+sudo my-power kill #4              # stops the caffeinate (one-shot)
+sudo my-power prevent #2           # persistently disable rapportd
 #  or by name/label:
-sudo my-power-doctor prevent com.apple.rapportd
+sudo my-power prevent com.apple.rapportd
 
 # 5.  Later, list what we disabled and undo
-sudo my-power-doctor state
-sudo my-power-doctor restore #1           # undo first state entry
-sudo my-power-doctor restore all
+sudo my-power state
+sudo my-power restore #1           # undo first state entry
+sudo my-power restore all
 ```
 
 ---
@@ -330,7 +329,7 @@ sudo my-power-doctor restore all
 Every destructive action accepts `-n` / `--dry-run`:
 
 ```sh
-sudo my-power-doctor -n prevent all       # show what would happen, do nothing
+sudo my-power -n prevent all       # show what would happen, do nothing
 ```
 
 `prevent all` and `kill all` prompt for confirmation unless `-y` is given.
@@ -351,11 +350,11 @@ sudo my-power-doctor -n prevent all       # show what would happen, do nothing
 ## Files
 
 ```
-/usr/local/bin/my-power-doctor
-/LINKS/default/site.conf                          (the site's directories, when there)
-<DATA_BASE_DIR>/<user>/my-power-doctor/disabled.tsv       (state)
-<DATA_BASE_DIR>/<user>/my-power-doctor/last-culprits.tsv  (cache of last culprits list)
-<LOG_BASE_DIR>/<user>/my-power-doctor.log                 (debug)
+/LINKS/bin/my-power                                (the deployed copy)
+/LINKS/default/site.conf                           (the site's directories, when there)
+<DATA_BASE_DIR>/<user>/my-power/disabled.tsv       (state)
+<DATA_BASE_DIR>/<user>/my-power/last-culprits.tsv  (cache of last culprits list)
+<LOG_BASE_DIR>/<user>/my-power.log                 (debug)
 ```
 
 State file format (TSV):

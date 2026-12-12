@@ -1,5 +1,5 @@
 #!/bin/sh
-# my-power-doctor — diagnose & manage what's keeping macOS awake
+# my-power — diagnose & manage what's keeping macOS awake
 #
 # POSIX sh / dash compatible. Targets macOS (BSD userland).
 #
@@ -36,7 +36,7 @@
 
 set -u
 
-PROG="my-power-doctor"
+PROG="my-power"
 SITE_CONF="/LINKS/default/site.conf"   # the ONE site path in this tool: read_site
 # VERSION names the release these bytes are BASED on -- only a release commit
 # sets it ('my-rollout release', which does not tag). SCRIPT_COMMIT is the
@@ -74,7 +74,7 @@ _self_dir() {
 #   my-power 1.5.2+2 (cc7585d..9f0e1d2: 2 commit(s) past the 1.5.2 release, unreleased, build ...)
 #   my-power 1.5.2 (commit 77451bd, build ...)       a copy with no git
 # The name is the file's, a .sh dropped -- the name my-rollout deploys it under
-# and checks the line opens with -- never PROG, which names the config and state.
+# and checks the line opens with.
 # The base is the RELEASE COMMIT -- the last commit that changed the VERSION
 # line -- never the nearest tag: releases are not tagged, so a tag names an
 # older release than the number (my-appleRAID, 2026-12-09: 'v8.3+27 (v8.2-27-
@@ -345,15 +345,15 @@ EOF
 # ----------------------------------------------------------------------------
 print_default_config() {
     cat <<'EOF'
-# my-power-doctor.conf — sourced as POSIX sh
+# my-power.conf — sourced as POSIX sh
 #
 # All values are optional; commented entries show defaults.
 
 # State directory (where we record disabled services for restore) and debug
 # log. DATA_BASE_DIR / LOG_BASE_DIR come from the site file
 # (/LINKS/default/site.conf; /var/db and /var/log without it).
-# STATE_DIR="$DATA_BASE_DIR/$(id -un)/my-power-doctor"
-# DEBUG_LOG="$LOG_BASE_DIR/$(id -un)/my-power-doctor.log"
+# STATE_DIR="$DATA_BASE_DIR/$(id -un)/my-power"
+# DEBUG_LOG="$LOG_BASE_DIR/$(id -un)/my-power.log"
 
 # Assertion types that "block sleep" (system / display)
 # SLEEP_ASSERTIONS="PreventUserIdleSystemSleep PreventSystemSleep NoIdleSleepAssertion"
@@ -1979,7 +1979,7 @@ TESTS="t_site_conf_gives_the_bases_the_search_and_the_offer \
        t_site_conf_there_but_unreadable_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits \
        t_config_offer_names_only_searched_paths t_config_offer_reads_the_search_without_an_early_reader \
        t_config_found_in_the_site_search_dir_under_either_name \
-       t_help_shows_the_sites_search_and_offer \
+       t_help_shows_the_sites_search_and_offer t_one_name_my_power_for_help_config_and_state \
        t_version_counts_from_the_release \
        t_every_test_is_in_the_run_list"
 
@@ -2159,6 +2159,35 @@ t_help_shows_the_sites_search_and_offer() {
     # it must not show through the test's site
     printf '%s\n' "$_o" | grep -qF "$_real/$PROG" && _bad="$_bad fixed-path"
     [ -z "$_bad" ] || { echo "# --help lacks or has:$_bad"; return 1; }
+}
+
+# One name for one tool (sh/my-power #1, the user 2026-12-10: 'what the help
+# prints is what you type'): --help read 'my-power-doctor [GLOBAL OPTS] ...'
+# for the command my-power. Help, config and state say my-power; a config under
+# the old name is not read -- a rollout step moved it, no fallback. Literal
+# names, never PROG: the check is what PROG is.
+# shellcheck disable=SC2030,SC2031  # each check sets its own site in a subshell, on purpose
+t_one_name_my_power_for_help_config_and_state() {
+    _u=$(id -un); _bad=""
+    _t_site "$T_DIR"; mkdir "$T_DIR/farm" "$T_DIR/home"
+    : > "$T_DIR/farm/my-power-doctor.conf"; : > "$T_DIR/farm/my-power-doctor"
+    : > "$T_DIR/home/.my-power-doctor.conf"
+    _o=$( (HOME="$T_DIR/home"; SITE_CONF="$T_DIR/site.conf"; read_site; resolve_config; printf '%s' "$CONFIG_FILE") 2>&1)
+    [ -z "$_o" ] || _bad="$_bad
+# old name: got '$_o', want no config"
+    : > "$T_DIR/farm/my-power.conf"
+    _o=$( (HOME="$T_DIR/home"; SITE_CONF="$T_DIR/site.conf"; read_site; resolve_config; site_defaults
+           printf '%s|%s|%s' "$CONFIG_FILE" "$STATE_DIR" "$DEBUG_LOG") 2>&1)
+    _w="$T_DIR/farm/my-power.conf|/srv/data/$_u/my-power|/srv/log/$_u/my-power.log"
+    [ "$_o" = "$_w" ] || _bad="$_bad
+# new name: got '$_o'
+#           want '$_w'"
+    _o=$( (SITE_CONF="$T_DIR/site.conf"; read_site; site_defaults; usage) 2>&1)
+    is_line_of "    my-power [GLOBAL OPTS] <action> [args...]" "$_o" || _bad="$_bad
+# --help: no usage line 'my-power [GLOBAL OPTS] ...'"
+    case $_o in *my-power-doctor*) _bad="$_bad
+# --help: names my-power-doctor" ;; esac
+    [ -z "$_bad" ] || { printf '%s\n' "$_bad" | sed '/^$/d'; return 1; }
 }
 
 # _t_git DIR ARGS...  -- git in DIR, quiet, with an identity and no hooks
